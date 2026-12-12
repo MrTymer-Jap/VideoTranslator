@@ -1,8 +1,9 @@
 """Japanese dictionary support.
 
 Primary offline source: a compact dictionary built from JMdict with Russian
-glosses (69 419 words), backed by the Warodai dictionary. Jisho.org's JMdict
-API is used online for English definitions when the offline data has no entry.
+glosses (69 419 words), backed by the Warodai and Kolobok dictionaries.
+Jisho.org's JMdict API is used online for English definitions when the offline
+data has no entry.
 
 A small curated dictionary is kept for the most frequent words, and fugashi +
 UniDic provide morphological analysis so inflected forms map to lemmas.
@@ -20,6 +21,7 @@ from typing import Dict, List, Optional
 
 import requests
 
+from .kolobok import KolobokDictionary
 from .warodai import WarodaiDictionary
 
 try:
@@ -74,6 +76,7 @@ class JapaneseDictionary:
         )
         self._local = self._load_local()
         self._warodai = WarodaiDictionary()
+        self._kolobok = KolobokDictionary()
         self._entries: List[dict] = []
         self._ru_index: Dict[str, int] = {}
         self._ru_loaded = False
@@ -162,6 +165,14 @@ class JapaneseDictionary:
                     russian=list(warodai),
                     source="warodai",
                 )
+        if entry is None or not entry.russian:
+            kolobok = self._kolobok.lookup(word)
+            if kolobok:
+                entry = DictEntry(
+                    word=word,
+                    russian=list(kolobok),
+                    source="kolobok",
+                )
         if entry is None or (not entry.russian and not entry.english):
             entry = self._lookup_jisho(word)
         self._cache[word] = entry
@@ -189,7 +200,10 @@ class JapaneseDictionary:
         if entry and entry.russian:
             return entry.russian
         warodai = self._warodai.lookup(word)
-        return list(warodai) if warodai else []
+        if warodai:
+            return list(warodai)
+        kolobok = self._kolobok.lookup(word)
+        return list(kolobok) if kolobok else []
 
     def _throttle(self) -> None:
         wait = self.min_interval - (time.monotonic() - self._last_call)
@@ -270,3 +284,6 @@ class JapaneseDictionary:
 
     def warodai_size(self) -> int:
         return self._warodai.size()
+
+    def kolobok_size(self) -> int:
+        return self._kolobok.size()

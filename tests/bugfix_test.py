@@ -11,6 +11,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 
 from core.audio import extract_audio, get_ffmpeg
 from core.dictionary import JapaneseDictionary
+from core.kolobok import KolobokDictionary
 from core.pipeline import PipelineOptions, TranslationPipeline
 from core.subtitles import build_srt, burn_subtitles
 from core.transcribe import Segment
@@ -40,6 +41,13 @@ def main():
         sizes = list(pool.map(lambda _: warodai.size(), range(6)))
     check("warodai thread-safe size", len(set(sizes)) == 1 and sizes[0] > 100000)
     check("warodai lookup after threads", bool(warodai.lookup("食べる")))
+
+    # 2b. Kolobok index loads fully under concurrent access.
+    kolobok = KolobokDictionary()
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        sizes = list(pool.map(lambda _: kolobok.size(), range(6)))
+    check("kolobok thread-safe size", len(set(sizes)) == 1 and sizes[0] > 400000)
+    check("kolobok lookup", kolobok.lookup("Ｔシャツ") == ["футболка"])
 
     # 3. JMdict index loads fully under concurrent access.
     d = JapaneseDictionary()

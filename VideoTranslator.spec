@@ -30,20 +30,23 @@ for package in PACKAGES:
     binaries.extend(pkg_binaries)
     hiddenimports.extend(pkg_hidden)
 
-# Offline dictionaries: compact curated list + full JMdict with Russian glosses.
+# Offline dictionaries: curated list, JMdict (RU), Warodai and Kolobok.
 datas.append(("dict/ja_en_mini.json", "dict"))
 datas.append(("dict/jmdict_ru_common.json", "dict"))
 datas.append(("dict/warodai_txt.zip", "dict"))
+datas.append(("dict/kolobok_ru_index.json.gz", "dict"))
 
 hiddenimports.extend(
     [
         "tkinter",
         "core.audio",
         "core.dictionary",
+        "core.kolobok",
         "core.pipeline",
         "core.subtitles",
         "core.transcribe",
         "core.translate",
+        "core.warodai",
     ]
 )
 

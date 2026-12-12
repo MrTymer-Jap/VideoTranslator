@@ -32,6 +32,8 @@ def main():
     check("JMdict Russian", bool(d.russian_meanings("天気")))
     print("   dictionary size:", d.dictionary_size())
     check("JMdict Russian lookup", bool(d.lookup("素晴らしい").russian))
+    kolobok = d.lookup("Ｔシャツ")
+    check("Kolobok fallback", kolobok is not None and kolobok.source == "kolobok")
 
     t = Translator(japanese_dictionary=d)
     en_ru = t.translate_text("Hello, how are you today?", "en", "ru")

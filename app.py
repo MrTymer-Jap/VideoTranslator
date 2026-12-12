@@ -259,7 +259,8 @@ class App(ctk.CTk):
             content,
             text=(
                 "Речь обрабатывается локально · перевод: MyMemory / LibreTranslate · "
-                "японские словари: JMdict, Warodai (CC BY-NC-ND 3.0)"
+                "японские словари: JMdict, Warodai (CC BY-NC-ND 3.0), "
+                "Колобок (CC BY-SA 4.0)"
             ),
             font=ctk.CTkFont(size=11), text_color="#6B7280",
         ).grid(row=5, column=0, sticky="w", padx=26, pady=(12, 18))
@@ -268,8 +269,13 @@ class App(ctk.CTk):
 
     # -------------------------------------------------------------- events
     def _warm_dictionary(self) -> None:
-        """Parse the large Warodai dictionary in the background."""
-        threading.Thread(target=self._dictionary.warodai_size, daemon=True).start()
+        """Parse the large offline dictionaries in the background."""
+
+        def warm() -> None:
+            self._dictionary.warodai_size()
+            self._dictionary.kolobok_size()
+
+        threading.Thread(target=warm, daemon=True).start()
 
     def _set_status(self, text: str, color: str) -> None:
         self.status_label.configure(text=text, text_color=color)
@@ -422,7 +428,8 @@ def _selftest() -> None:
         import core.dictionary as core_dictionary
 
         base = Path(core_dictionary.__file__).resolve().parent.parent / "dict"
-        for name in ("jmdict_ru_common.json", "ja_en_mini.json"):
+        for name in ("jmdict_ru_common.json", "ja_en_mini.json",
+                     "warodai_txt.zip", "kolobok_ru_index.json.gz"):
             if not (base / name).exists():
                 raise FileNotFoundError(str(base / name))
         return base
@@ -440,8 +447,10 @@ def _selftest() -> None:
     dictionary = JapaneseDictionary()
     check("dictionary size", dictionary.dictionary_size)
     check("warodai size", dictionary.warodai_size)
+    check("kolobok size", dictionary.kolobok_size)
     check("russian lookup", lambda: dictionary.russian_meanings("食べる"))
     check("warodai lookup", lambda: dictionary.russian_meanings("うっちゃる"))
+    check("kolobok lookup", lambda: dictionary.russian_meanings("Ｔシャツ"))
     check("tokenizer", lambda: dictionary.extract_content_words("今日はいい天気ですね。"))
     app = App()
     check("GUI", lambda: "created")
