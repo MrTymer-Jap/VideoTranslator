@@ -33,7 +33,16 @@ def main():
     check("empty translations skipped", "два" not in srt and srt.count("-->") == 2)
     check("sequential numbering", srt.startswith("1\n") and "\n2\n" in srt)
     srt_all = build_srt(segs, ["один", "два", "три"])
-    check("no overlap", "00:00:01,000 --> 00:00:02,000" in srt_all)
+    check("no overlap",
+          "00:00:00,000 --> 00:00:00,890" in srt_all
+          and "00:00:00,900 --> 00:00:02,000" in srt_all)
+
+    # 1b. Short overlapping cues must not drift away from the audio.
+    rapid = [Segment(0.0 + i * 0.2, 0.1 + i * 0.2, f"w{i}") for i in range(4)]
+    rapid_srt = build_srt(rapid, ["а", "б", "в", "г"])
+    check("no cumulative subtitle lag",
+          "00:00:00,000 --> 00:00:00,100" in rapid_srt
+          and "00:00:00,600 --> 00:00:00,700" in rapid_srt)
 
     # 2. Warodai loads fully even when accessed from several threads.
     warodai = WarodaiDictionary()

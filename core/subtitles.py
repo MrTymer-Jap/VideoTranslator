@@ -22,17 +22,25 @@ def format_time(seconds: float) -> str:
 
 
 def build_srt(segments: Sequence, translations: Sequence[str]) -> str:
-    """Build SRT text from timed segments and their translations."""
-    blocks: List[str] = []
-    previous_end = 0.0
+    """Build SRT text from timed segments, preserving Whisper timestamps.
+
+    Cue ends are only clipped against the start of the *next* cue. Never push
+    starts forward cumulatively: that would make subtitles drift behind audio.
+    """
+    cues: List[tuple[float, float, str]] = []
     for seg, text in zip(segments, translations):
         clean = " ".join(str(text).split())
-        if not clean:
-            continue
-        # Whisper segments can overlap slightly; keep SRT cues sequential.
-        start = max(float(seg.start), previous_end)
-        end = max(float(seg.end), start + 0.5)
-        previous_end = end
+        if clean:
+            cues.append((max(0.0, float(seg.start)), max(0.0, float(seg.end)), clean))
+
+    blocks: List[str] = []
+    for index, (start, end, clean) in enumerate(cues):
+        if end <= start:
+            end = start + 0.3
+        if index + 1 < len(cues):
+            next_start = cues[index + 1][0]
+            if end > next_start:
+                end = max(start + 0.05, next_start - 0.01)
         blocks.append(
             f"{len(blocks) + 1}\n{format_time(start)} --> {format_time(end)}\n{clean}\n"
         )

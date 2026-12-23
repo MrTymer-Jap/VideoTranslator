@@ -107,6 +107,7 @@ class Translator:
         self.dictionary = japanese_dictionary or JapaneseDictionary()
         self.email = email
         self.timeout = timeout
+        self.last_engine = ""
         self._session = requests.Session()
         self._session.headers.update(
             {"User-Agent": "AiTranslator/1.0 (video subtitle translator)"}
@@ -124,11 +125,14 @@ class Translator:
         return " ".join(results)
 
     def _translate_chunk(self, text: str, source: str, target: str) -> str:
+        self.last_engine = ""
         translated = self._google(text, source, target)
         if translated:
+            self.last_engine = "google"
             return translated
         translated = self._mymemory(text, source, target)
         if translated:
+            self.last_engine = "mymemory"
             return translated
         # MyMemory often stores sentences without final punctuation and then
         # returns the input unchanged when a trailing dot/question mark is
@@ -137,12 +141,17 @@ class Translator:
         if without_punctuation and without_punctuation != text:
             translated = self._mymemory(without_punctuation, source, target)
             if translated:
+                self.last_engine = "mymemory"
                 return translated
         translated = self._libretranslate(text, source, target)
         if translated:
+            self.last_engine = "libretranslate"
             return translated
         if source == "ja":
-            return self._dictionary_fallback(text, target)
+            fallback = self._dictionary_fallback(text, target)
+            if fallback:
+                self.last_engine = "dictionary"
+            return fallback
         return ""
 
     def _google(self, text: str, source: str, target: str) -> str:

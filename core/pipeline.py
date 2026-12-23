@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 import tempfile
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, List, Optional
@@ -12,6 +14,16 @@ from .dictionary import JapaneseDictionary
 from .subtitles import burn_subtitles, write_srt
 from .transcribe import Segment, Transcriber
 from .translate import Translator
+
+
+_LATIN_RE = re.compile(r"[A-Za-z]")
+_CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
+
+
+def _looks_english(text: str) -> bool:
+    latin = len(_LATIN_RE.findall(text))
+    cjk = len(_CJK_RE.findall(text))
+    return latin >= 8 and latin > cjk * 3
 
 
 class PipelineCancelled(Exception):
@@ -98,15 +110,36 @@ class TranslationPipeline:
             dictionary = JapaneseDictionary()
             translator = Translator(japanese_dictionary=dictionary, email=opts.translate_email)
             source = detected if opts.source_lang == "auto" else opts.source_lang
+            sample = " ".join(seg.text for seg in segments[:10])
+            if source == "ja" and _looks_english(sample):
+                self._log("Detected Japanese for English text — switching source to English.")
+                source = "en"
 
             self._log(f"Translating {len(segments)} fragments ({source} -> {opts.target_lang})...")
             translations: List[str] = []
+            engines: Counter[str] = Counter()
+            report = [
+                f"requested={opts.source_lang} detected={detected} "
+                f"used={source} target={opts.target_lang} model={opts.model_size}"
+            ]
             for i, seg in enumerate(segments, start=1):
                 self._check_cancel()
-                translations.append(translator.translate_text(seg.text, source, opts.target_lang))
+                translated = translator.translate_text(seg.text, source, opts.target_lang)
+                translations.append(translated)
+                engine = translator.last_engine or "none"
+                engines[engine] += 1
+                report.append(f"{i}. [{engine}] {seg.text} -> {translated}")
                 if i % 5 == 0 or i == len(segments):
                     self._log(f"  translated {i}/{len(segments)}")
                     self.progress_cb(45 + int(35 * i / len(segments)))
+
+            report_path = Path(tempfile.gettempdir()) / "videotranslator_last_run.txt"
+            report_path.write_text("\n".join(report), encoding="utf-8")
+            self._log(
+                "Translation engines: "
+                + ", ".join(f"{name}={count}" for name, count in engines.items())
+            )
+            self._log(f"Report: {report_path}")
 
             write_srt(segments, translations, srt_path)
             if opts.output_srt:
