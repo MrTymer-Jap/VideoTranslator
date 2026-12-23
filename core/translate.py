@@ -1,9 +1,12 @@
-"""Sentence translation through non-Google online services.
+"""Sentence translation through free online services.
 
-Primary engine: MyMemory Translation API (free, no key required).
-Fallback engine: LibreTranslate public API.
-Japanese support additionally uses the Jisho/JMdict dictionary (see
-``dictionary.py``) to build a word-level fallback and a glossary.
+Primary engine: Google Translate's public no-key endpoint (accurate MT for
+short subtitle fragments). Fallbacks: MyMemory Translation API and
+LibreTranslate public API. Every engine's output is checked for dictionary
+fragments and untranslated text before it is accepted.
+
+Japanese support additionally uses the Jisho/JMdict/Warodai/Kolobok
+dictionaries (see ``dictionary.py``) to build an offline word-level fallback.
 """
 
 from __future__ import annotations
@@ -16,12 +19,41 @@ import requests
 
 from .dictionary import JapaneseDictionary
 
+_GOOGLE_URL = "https://translate.googleapis.com/translate_a/single"
 _MYMEMORY_URL = "https://api.mymemory.translated.net/get"
 _LIBRETRANSLATE_URL = "https://libretranslate.com/translate"
 _MAX_CHARS = 450  # MyMemory accepts at most 500 characters per request.
 
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?。！？])\s+")
-_KANA_RE = re.compile(r"[\u3040-\u30ff]")
+_CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]")
+_CYRILLIC_RE = re.compile(r"[А-Яа-яЁё]")
+_LATIN_RE = re.compile(r"[A-Za-z]")
+# MyMemory often returns dictionary entries ("1) ((тж.) ...) бить; ударять")
+# instead of an actual translation for short fragments.
+_DICT_MARKERS = re.compile(r"(?m)^\s*\d+\)|\(\(|\(тж\.|\bсм\.\s|^\s*【")
+
+
+def _is_garbage(source: str, translated: str, target: str) -> bool:
+    """Reject empty, unchanged or dictionary-fragment translations."""
+    if not translated:
+        return True
+    upper = translated.upper()
+    if "MYMEMORY WARNING" in upper or "QUOTA" in upper:
+        return True
+    if translated.lower() == html.unescape(source).strip().lower():
+        return True
+    if target != "ja" and _CJK_RE.search(translated):
+        return True
+    if _DICT_MARKERS.search(translated):
+        return True
+    if target == "ru" and not _CYRILLIC_RE.search(translated):
+        return True
+    if target == "ru" and "en" == source.lower():
+        latin = len(_LATIN_RE.findall(translated))
+        cyrillic = len(_CYRILLIC_RE.findall(translated))
+        if latin > cyrillic:
+            return True
+    return False
 
 
 def chunk_text(text: str, limit: int = _MAX_CHARS) -> List[str]:
@@ -64,7 +96,7 @@ def chunk_text(text: str, limit: int = _MAX_CHARS) -> List[str]:
 
 
 class Translator:
-    """Translate text using MyMemory with fallbacks."""
+    """Translate text using Google's public endpoint with fallbacks."""
 
     def __init__(
         self,
@@ -92,6 +124,9 @@ class Translator:
         return " ".join(results)
 
     def _translate_chunk(self, text: str, source: str, target: str) -> str:
+        translated = self._google(text, source, target)
+        if translated:
+            return translated
         translated = self._mymemory(text, source, target)
         if translated:
             return translated
@@ -109,6 +144,28 @@ class Translator:
         if source == "ja":
             return self._dictionary_fallback(text, target)
         return ""
+
+    def _google(self, text: str, source: str, target: str) -> str:
+        """Translate via the public no-key Google Translate endpoint."""
+        params = {"client": "gtx", "sl": source, "tl": target, "dt": "t", "q": text}
+        try:
+            resp = self._session.get(
+                _GOOGLE_URL, params=params, timeout=self.timeout
+            )
+            resp.raise_for_status()
+            data = resp.json()
+        except (requests.RequestException, ValueError):
+            return ""
+        try:
+            translated = "".join(
+                part[0] for part in data[0] if part and part[0]
+            )
+        except (IndexError, TypeError):
+            return ""
+        translated = html.unescape(translated).strip()
+        if _is_garbage(source, translated, target):
+            return ""
+        return translated
 
     def _mymemory(self, text: str, source: str, target: str) -> str:
         params = {"q": text, "langpair": f"{source}|{target}"}
@@ -131,13 +188,7 @@ class Translator:
             return ""
         translated = (data.get("responseData") or {}).get("translatedText", "")
         translated = html.unescape(translated).strip()
-        if "MYMEMORY WARNING" in translated.upper():
-            return ""
-        if translated.lower() == html.unescape(text).strip().lower():
-            return ""
-        # MyMemory sometimes returns the Japanese source unchanged. Treat that
-        # as a failure so the dictionary fallback can produce Russian text.
-        if source == "ja" and target == "ru" and _KANA_RE.search(translated):
+        if _is_garbage(source, translated, target):
             return ""
         return translated
 
@@ -158,7 +209,7 @@ class Translator:
         except (requests.RequestException, ValueError):
             return ""
         translated = html.unescape(data.get("translatedText", "")).strip()
-        if translated.lower() == html.unescape(text).strip().lower():
+        if _is_garbage(source, translated, target):
             return ""
         return translated
 

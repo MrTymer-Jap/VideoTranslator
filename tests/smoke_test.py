@@ -37,10 +37,10 @@ def main():
 
     t = Translator(japanese_dictionary=d)
     en_ru = t.translate_text("Hello, how are you today?", "en", "ru")
-    check("MyMemory en->ru", bool(en_ru) and en_ru != "Hello, how are you today?")
+    check("en->ru", bool(en_ru) and en_ru != "Hello, how are you today?")
     print("   en->ru:", en_ru)
     ja_ru = t.translate_text("こんにちは、今日はいい天気ですね。", "ja", "ru")
-    check("MyMemory ja->ru", bool(ja_ru))
+    check("ja->ru", bool(ja_ru))
     print("   ja->ru:", ja_ru)
 
     segments = [Segment(0.0, 2.5, "Hello"), Segment(3.0, 5.0, "World")]

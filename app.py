@@ -258,7 +258,7 @@ class App(ctk.CTk):
         ctk.CTkLabel(
             content,
             text=(
-                "Речь обрабатывается локально · перевод: MyMemory / LibreTranslate · "
+                "Речь обрабатывается локально · перевод: Google / MyMemory / LibreTranslate · "
                 "японские словари: JMdict, Warodai (CC BY-NC-ND 3.0), "
                 "Колобок (CC BY-SA 4.0)"
             ),
