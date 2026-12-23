@@ -68,7 +68,7 @@ https://github.com/MrTymer-Jap/VideoTranslator/releases/download/v1.1/VideoTrans
 Или собрать самостоятельно — он находится в `dist\VideoTranslator.exe`
 после запуска `build_exe.bat`.
 
-Один файл (~207 МБ): Python, Whisper, ffmpeg, словари и GUI уже внутри —
+Один файл (~214 МБ): Python, Whisper, ffmpeg, словари и GUI уже внутри —
 ничего дополнительно устанавливать не нужно. Первый запуск может занять
 20–60 секунд, пока exe распакует компоненты во временную папку.
 Для пересборки: `build_exe.bat`.
