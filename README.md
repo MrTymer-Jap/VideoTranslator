@@ -63,7 +63,7 @@ python app.py
 ### Готовый exe
 
 Готовый файл можно скачать из релиза:
-https://github.com/MrTymer-Jap/VideoTranslator/releases/download/v1.2/VideoTranslator.exe
+https://github.com/MrTymer-Jap/VideoTranslator/releases/download/v1.3/VideoTranslator.exe
 
 Или собрать самостоятельно — он находится в `dist\VideoTranslator.exe`
 после запуска `build_exe.bat`.
@@ -134,7 +134,7 @@ CC BY-SA 4.0). Теперь при недоступности онлайн-пе�
 пересборки. Полный объединённый словарь можно также выгрузить в txt:
 `python tools/export_dictionary.py` → `dict/japanese_russian_dictionary.txt`.
 
-### Исправление качества русского перевода (v1.1–v1.2)
+### Исправление качества русского перевода (v1.1–v1.3)
 
 На английских видео MyMemory для коротких фрагментов подбирал случайные
 записи из своей базы вместо перевода (`Attention!` → «Унимание!»,
