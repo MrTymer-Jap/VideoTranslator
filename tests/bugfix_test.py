@@ -12,7 +12,12 @@ sys.stdout.reconfigure(encoding="utf-8")
 from core.audio import extract_audio, get_ffmpeg
 from core.dictionary import JapaneseDictionary
 from core.kolobok import KolobokDictionary
-from core.pipeline import PipelineOptions, TranslationPipeline
+from core.pipeline import (
+    PipelineOptions,
+    TranslationPipeline,
+    _looks_english,
+    _looks_like_english_katakana,
+)
 from core.subtitles import build_srt, burn_subtitles
 from core.transcribe import Segment
 from core.warodai import WarodaiDictionary
@@ -43,6 +48,13 @@ def main():
     check("no cumulative subtitle lag",
           "00:00:00,000 --> 00:00:00,100" in rapid_srt
           and "00:00:00,600 --> 00:00:00,700" in rapid_srt)
+
+    # 1c. Language-detection guards for English speech misread as Japanese.
+    check("latin transcript is English", _looks_english("Attention! Sample 601 activated."))
+    check("katakana transliteration detected",
+          _looks_like_english_katakana("サラヒス パステ イ アナナソム アテンション サンプル"))
+    check("real Japanese not misflagged",
+          not _looks_like_english_katakana("今日はいい天気ですね。サンプル601が起動しました。"))
 
     # 2. Warodai loads fully even when accessed from several threads.
     warodai = WarodaiDictionary()

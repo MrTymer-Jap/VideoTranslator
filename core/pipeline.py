@@ -18,12 +18,26 @@ from .translate import Translator
 
 _LATIN_RE = re.compile(r"[A-Za-z]")
 _CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
+_KATAKANA_RE = re.compile(r"[\u30a1-\u30fa\u30fd-\u30ff]")
+_HIRAGANA_RE = re.compile(r"[\u3041-\u3096]")
+_KANJI_RE = re.compile(r"[\u4e00-\u9fff]")
 
 
 def _looks_english(text: str) -> bool:
     latin = len(_LATIN_RE.findall(text))
     cjk = len(_CJK_RE.findall(text))
     return latin >= 8 and latin > cjk * 3
+
+
+def _looks_like_english_katakana(text: str) -> bool:
+    """Whisper sometimes writes English speech as katakana when it picks 'ja'.
+
+    Genuine Japanese almost always has hiragana/kanji alongside katakana;
+    katakana-only gibberish with low detection confidence is a red flag.
+    """
+    katakana = len(_KATAKANA_RE.findall(text))
+    native = len(_HIRAGANA_RE.findall(text)) + len(_KANJI_RE.findall(text))
+    return katakana >= 12 and native <= max(2, katakana * 0.1)
 
 
 class PipelineCancelled(Exception):
@@ -111,8 +125,19 @@ class TranslationPipeline:
             translator = Translator(japanese_dictionary=dictionary, email=opts.translate_email)
             source = detected if opts.source_lang == "auto" else opts.source_lang
             sample = " ".join(seg.text for seg in segments[:10])
+            confidence = getattr(transcriber, "last_language_probability", 1.0)
             if source == "ja" and _looks_english(sample):
                 self._log("Detected Japanese for English text — switching source to English.")
+                source = "en"
+            elif (
+                source == "ja"
+                and confidence < 0.9
+                and _looks_like_english_katakana(sample)
+            ):
+                self._log(
+                    f"Low-confidence Japanese ({confidence:.2f}) with katakana-only "
+                    "transcript — switching source to English."
+                )
                 source = "en"
 
             self._log(f"Translating {len(segments)} fragments ({source} -> {opts.target_lang})...")

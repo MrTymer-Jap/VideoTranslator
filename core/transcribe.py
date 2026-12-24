@@ -22,6 +22,7 @@ class Transcriber:
         self.model_size = model_size
         self.device = device
         self._model = None
+        self.last_language_probability = 1.0
 
     def _load_model(self):
         if self._model is None:
@@ -72,6 +73,9 @@ class Transcriber:
 
         segment_iter, info = model.transcribe(wav_path, **kwargs)
         detected = language if language and language != "auto" else info.language
+        self.last_language_probability = float(
+            getattr(info, "language_probability", 1.0) or 1.0
+        )
 
         segments: List[Segment] = []
         for seg in segment_iter:
@@ -81,5 +85,8 @@ class Transcriber:
             if text:
                 segments.append(Segment(start=float(seg.start), end=float(seg.end), text=text))
                 log(f"  recognized {len(segments)} fragments...")
-        log(f"Detection complete: {len(segments)} fragments, language={detected}")
+        log(
+            f"Detection complete: {len(segments)} fragments, language={detected} "
+            f"(confidence={self.last_language_probability:.2f})"
+        )
         return segments, detected

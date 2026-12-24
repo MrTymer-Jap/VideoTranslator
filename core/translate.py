@@ -48,7 +48,7 @@ def _is_garbage(source: str, translated: str, target: str) -> bool:
         return True
     if target == "ru" and not _CYRILLIC_RE.search(translated):
         return True
-    if target == "ru" and "en" == source.lower():
+    if target == "ru" and source.lower() == "en":
         latin = len(_LATIN_RE.findall(translated))
         cyrillic = len(_CYRILLIC_RE.findall(translated))
         if latin > cyrillic:
