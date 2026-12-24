@@ -6,6 +6,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.stdout.reconfigure(encoding="utf-8")
 
+from core.multidict import LANGUAGES, MultilingualDictionary  # noqa: E402
+from core.pipeline import _infer_language_by_script  # noqa: E402
 from core.translate import Translator, _is_garbage  # noqa: E402
 
 
@@ -51,6 +53,33 @@ def main():
     check("ja->ru weather",
           "погода" in japanese.lower() and "сегодня" in japanese.lower())
     print("   今日はいい天気ですね。 ->", japanese)
+
+    # Offline dictionaries for every GUI language.
+    multi = MultilingualDictionary()
+    for lang in LANGUAGES:
+        check(f"dictionary {lang}", multi.size(lang) > 1000)
+    check("en gloss", multi.meanings("hello", "en") == ["привет"])
+    check("es gloss", multi.meanings("casa", "es") == ["дом"])
+    check("zh gloss", multi.meanings("视频", "zh") == ["видео"])
+    check("reject unrelated MT",
+          not multi.is_plausible("Hello, how are you today?",
+                                 "Не переживай моя собака добрая", "en"))
+    check("accept coherent MT",
+          multi.is_plausible("Hello, how are you today?", "Привет, как ты сегодня?", "en"))
+    check("garbage filter uses dictionary",
+          _is_garbage("Hello, how are you today?", "Не переживай моя собака добрая",
+                      "ru", "en", multi))
+    check("infer Arabic script", _infer_language_by_script("مرحبا بالعالم هذا اختبار") == "ar")
+    check("infer Korean script", _infer_language_by_script("안녕하세요 오늘 날씨가 좋습니다") == "ko")
+
+    offline = Translator()
+    offline._google = lambda *a: ""
+    offline._mymemory = lambda *a: ""
+    offline._libretranslate = lambda *a: ""
+    es_fallback = offline.translate_text("casa agua amigo", "es", "ru")
+    check("offline es->ru fallback", "дом" in es_fallback and "вода" in es_fallback)
+    check("fallback engine label", offline.last_engine == "dictionary")
+    print("   es offline ->", es_fallback)
 
     print("\nALL TRANSLATION QUALITY TESTS PASSED")
 

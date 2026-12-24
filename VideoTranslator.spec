@@ -2,6 +2,7 @@
 """PyInstaller spec for VideoTranslator (single-file exe)."""
 
 import os
+from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_all
 
@@ -35,6 +36,8 @@ datas.append(("dict/ja_en_mini.json", "dict"))
 datas.append(("dict/jmdict_ru_common.json", "dict"))
 datas.append(("dict/warodai_txt.zip", "dict"))
 datas.append(("dict/kolobok_ru_index.json.gz", "dict"))
+for _path in sorted(Path("dict").glob("lang_*_ru.json.gz")):
+    datas.append((str(_path), "dict"))
 
 hiddenimports.extend(
     [

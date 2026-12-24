@@ -13,6 +13,7 @@
 | Распознавание речи | **faster-whisper** — локально, после загрузки модели; английский, японский и ещё ~90 языков |
 | Перевод | **Google Translate** (основной, публичный endpoint без ключа) + **MyMemory** и **LibreTranslate** (резерв) |
 | Японский словарь | **JMdict с русскими значениями** (69 419 слов) + **Warodai** (97 226 статей) + **Колобок 400k** (433 885 статей), все офлайн; Jisho для английских определений |
+| Словари других языков | Компактные офлайн-словари **«язык → русский»** по ~3 000 частых слов для всех 14 языков интерфейса; резерв при недоступности сети и фильтр бессмысленных переводов |
 | Разбор японского | `fugashi` + UniDic — слова приводятся к нормальной форме перед поиском |
 | Субтитры | Генерация `.srt` и вставка в видео через `ffmpeg` |
 
@@ -63,7 +64,7 @@ python app.py
 ### Готовый exe
 
 Готовый файл можно скачать из релиза:
-https://github.com/MrTymer-Jap/VideoTranslator/releases/download/v1.3/VideoTranslator.exe
+https://github.com/MrTymer-Jap/VideoTranslator/releases/download/v1.4/VideoTranslator.exe
 
 Или собрать самостоятельно — он находится в `dist\VideoTranslator.exe`
 после запуска `build_exe.bat`.
@@ -134,6 +135,22 @@ CC BY-SA 4.0). Теперь при недоступности онлайн-пе�
 пересборки. Полный объединённый словарь можно также выгрузить в txt:
 `python tools/export_dictionary.py` → `dict/japanese_russian_dictionary.txt`.
 
+### Словари для всех языков и исправление ошибок (v1.4)
+
+Для каждого исходного языка интерфейса (`en`, `ja`, `ru`, `es`, `fr`, `de`,
+`zh`, `ko`, `it`, `pt`, `ar`, `hi`, `th`, `vi`) собран компактный офлайн-словарь
+`dict/lang_<код>_ru.json.gz` (~25 КБ на язык, ~3 000 частых слов). Источник
+частотных списков — `wordfreq`, русские глоссы получены при сборке. Словари
+работают в двух местах: дают пословный резерв, если все онлайн-движки
+недоступны, и отсекают перевод, не имеющий ничего общего со словами оригинала
+(например, «Не переживай моя собака добрая» вместо приветствия).
+
+Также исправлены пропуски субтитров: VAD стал мягче (`min_silence_duration_ms`
+1000, `speech_pad_ms` 500), отключено `condition_on_previous_text`, добавлена
+проверка письменности (если распознанный текст написан не тем шрифтом, язык
+исправляется автоматически). Пересборка словарей:
+`python tools/build_language_dictionaries.py`.
+
 ### Исправление качества русского перевода (v1.1–v1.3)
 
 На английских видео MyMemory для коротких фрагментов подбирал случайные
@@ -173,16 +190,19 @@ core/
   dictionary.py              JMdict (RU), Jisho (EN), fugashi/UniDic
   warodai.py                 парсер словаря Warodai (офлайн-резерв)
   kolobok.py                 индекс Колобка 400k (офлайн-резерв)
+  multidict.py               офлайн-словари «язык → русский» для всех языков
   subtitles.py               SRT и впечатывание субтитров
   pipeline.py                оркестрация процесса
 dict/jmdict_ru_common.json   JMdict с русскими значениями, 69 419 слов
 dict/warodai_txt.zip         Warodai, 97 226 статей (оригинал, CC BY-NC-ND 3.0)
 dict/kolobok_light.zip       Колобок 400k, 433 885 статей (оригинал, CC BY-SA 4.0)
 dict/kolobok_ru_index.json.gz  компактный индекс Колобка (~9 МБ)
+dict/lang_<код>_ru.json.gz  14 словарей «язык → русский» (~360 КБ всего)
 dict/ja_en_mini.json         компактный словарь частых слов
 tools/build_dictionary.py    пересборка словаря из jmdict-rus.zip
 tools/build_kolobok_index.py  пересборка индекса из kolobok_light.zip
 tools/export_dictionary.py   экспорт единого txt-словаря (JMdict + Warodai + Колобок)
+tools/build_language_dictionaries.py  сборка словарей для всех языков
 tools/make_beta_videos.py    генерация тестовых роликов (edge-tts)
 VideoTranslator.spec         конфигурация PyInstaller
 build_exe.bat                пересборка exe

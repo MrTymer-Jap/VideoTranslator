@@ -18,6 +18,7 @@ from typing import List, Optional
 import requests
 
 from .dictionary import JapaneseDictionary
+from .multidict import LANGUAGES, MultilingualDictionary
 
 _GOOGLE_URL = "https://translate.googleapis.com/translate_a/single"
 _MYMEMORY_URL = "https://api.mymemory.translated.net/get"
@@ -33,8 +34,14 @@ _LATIN_RE = re.compile(r"[A-Za-z]")
 _DICT_MARKERS = re.compile(r"(?m)^\s*\d+\)|\(\(|\(тж\.|\bсм\.\s|^\s*【")
 
 
-def _is_garbage(source: str, translated: str, target: str) -> bool:
-    """Reject empty, unchanged or dictionary-fragment translations."""
+def _is_garbage(
+    source: str,
+    translated: str,
+    target: str,
+    source_lang: str = "",
+    multidict: Optional[MultilingualDictionary] = None,
+) -> bool:
+    """Reject empty, unchanged, unrelated or dictionary-fragment translations."""
     if not translated:
         return True
     upper = translated.upper()
@@ -53,6 +60,12 @@ def _is_garbage(source: str, translated: str, target: str) -> bool:
         cyrillic = len(_CYRILLIC_RE.findall(translated))
         if latin > cyrillic:
             return True
+    if (
+        target == "ru"
+        and multidict is not None
+        and not multidict.is_plausible(source, translated, source_lang)
+    ):
+        return True
     return False
 
 
@@ -105,6 +118,7 @@ class Translator:
         timeout: float = 15.0,
     ) -> None:
         self.dictionary = japanese_dictionary or JapaneseDictionary()
+        self.multidict = MultilingualDictionary()
         self.email = email
         self.timeout = timeout
         self.last_engine = ""
@@ -123,6 +137,11 @@ class Translator:
             translated = self._translate_chunk(chunk, source, target)
             results.append(translated if translated else chunk)
         return " ".join(results)
+
+    def _check(self, source: str, translated: str, source_lang: str, target: str) -> str:
+        if _is_garbage(source, translated, target, source_lang, self.multidict):
+            return ""
+        return translated
 
     def _translate_chunk(self, text: str, source: str, target: str) -> str:
         self.last_engine = ""
@@ -152,6 +171,11 @@ class Translator:
             if fallback:
                 self.last_engine = "dictionary"
             return fallback
+        if target == "ru" and source in LANGUAGES:
+            fallback = ", ".join(self.multidict.content_meanings(text, source))
+            if fallback:
+                self.last_engine = "dictionary"
+                return fallback
         return ""
 
     def _google(self, text: str, source: str, target: str) -> str:
@@ -172,7 +196,7 @@ class Translator:
         except (IndexError, TypeError):
             return ""
         translated = html.unescape(translated).strip()
-        if _is_garbage(source, translated, target):
+        if not self._check(source, translated, source, target):
             return ""
         return translated
 
@@ -197,7 +221,7 @@ class Translator:
             return ""
         translated = (data.get("responseData") or {}).get("translatedText", "")
         translated = html.unescape(translated).strip()
-        if _is_garbage(source, translated, target):
+        if not self._check(source, translated, source, target):
             return ""
         return translated
 
@@ -218,7 +242,7 @@ class Translator:
         except (requests.RequestException, ValueError):
             return ""
         translated = html.unescape(data.get("translatedText", "")).strip()
-        if _is_garbage(source, translated, target):
+        if not self._check(source, translated, source, target):
             return ""
         return translated
 

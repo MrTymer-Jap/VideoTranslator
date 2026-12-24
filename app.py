@@ -432,6 +432,10 @@ def _selftest() -> None:
                      "warodai_txt.zip", "kolobok_ru_index.json.gz"):
             if not (base / name).exists():
                 raise FileNotFoundError(str(base / name))
+        from core.multidict import LANGUAGES
+        for lang in LANGUAGES:
+            if not (base / f"lang_{lang}_ru.json.gz").exists():
+                raise FileNotFoundError(str(base / f"lang_{lang}_ru.json.gz"))
         return base
 
     check("executable", lambda: sys.executable)
@@ -452,6 +456,12 @@ def _selftest() -> None:
     check("warodai lookup", lambda: dictionary.russian_meanings("うっちゃる"))
     check("kolobok lookup", lambda: dictionary.russian_meanings("Ｔシャツ"))
     check("tokenizer", lambda: dictionary.extract_content_words("今日はいい天気ですね。"))
+    from core.multidict import MultilingualDictionary
+    multi = MultilingualDictionary()
+    check("language dictionaries", lambda: sum(multi.size(lang) > 1000 for lang in
+                                                ("en", "ja", "es", "fr", "de", "zh",
+                                                 "ko", "it", "pt", "ar", "hi", "th", "vi")))
+    check("en dictionary lookup", lambda: multi.meanings("hello", "en"))
     app = App()
     check("GUI", lambda: "created")
     app.destroy()

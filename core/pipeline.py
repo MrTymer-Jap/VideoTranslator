@@ -40,6 +40,21 @@ def _looks_like_english_katakana(text: str) -> bool:
     return katakana >= 12 and native <= max(2, katakana * 0.1)
 
 
+def _infer_language_by_script(text: str) -> Optional[str]:
+    """Detect the language when the writing script contradicts ASR detection."""
+    if len(re.findall(r"[\uac00-\ud7af]", text)) >= 3:
+        return "ko"
+    if len(re.findall(r"[\u0600-\u06ff]", text)) >= 5:
+        return "ar"
+    if len(re.findall(r"[\u0900-\u097f]", text)) >= 5:
+        return "hi"
+    if len(re.findall(r"[\u0e00-\u0e7f]", text)) >= 5:
+        return "th"
+    if len(_KANJI_RE.findall(text)) >= 5 and not _KATAKANA_RE.search(text):
+        return "zh"
+    return None
+
+
 class PipelineCancelled(Exception):
     """Raised when the user cancels a running pipeline."""
 
@@ -126,7 +141,14 @@ class TranslationPipeline:
             source = detected if opts.source_lang == "auto" else opts.source_lang
             sample = " ".join(seg.text for seg in segments[:10])
             confidence = getattr(transcriber, "last_language_probability", 1.0)
-            if source == "ja" and _looks_english(sample):
+            script_lang = _infer_language_by_script(sample)
+            if script_lang and source != script_lang:
+                self._log(
+                    f"Script mismatches detected language ({detected}) — "
+                    f"switching source to {script_lang}."
+                )
+                source = script_lang
+            elif source == "ja" and _looks_english(sample):
                 self._log("Detected Japanese for English text — switching source to English.")
                 source = "en"
             elif (
@@ -158,6 +180,10 @@ class TranslationPipeline:
                     self._log(f"  translated {i}/{len(segments)}")
                     self.progress_cb(45 + int(35 * i / len(segments)))
 
+            empty = sum(1 for item in translations if not item.strip())
+            report.append(f"empty_translations={empty}")
+            if empty:
+                self._log(f"Warning: {empty} fragments have no subtitle text.")
             report_path = Path(tempfile.gettempdir()) / "videotranslator_last_run.txt"
             report_path.write_text("\n".join(report), encoding="utf-8")
             self._log(

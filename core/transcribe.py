@@ -65,8 +65,13 @@ class Transcriber:
 
         kwargs = dict(
             beam_size=5,
+            # Permissive VAD: quiet speech and dialogue over music are kept.
             vad_filter=True,
-            vad_parameters={"min_silence_duration_ms": 500},
+            vad_parameters={
+                "min_silence_duration_ms": 1000,
+                "speech_pad_ms": 500,
+            },
+            condition_on_previous_text=False,
         )
         if language and language != "auto":
             kwargs["language"] = language
