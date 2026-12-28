@@ -38,13 +38,19 @@ datas.append(("dict/warodai_txt.zip", "dict"))
 datas.append(("dict/kolobok_ru_index.json.gz", "dict"))
 for _path in sorted(Path("dict").glob("lang_*_ru.json.gz")):
     datas.append((str(_path), "dict"))
+for _path in sorted(Path("dict").glob("phrases_*_ru.json.gz")):
+    datas.append((str(_path), "dict"))
+datas.append(("dict/custom_glossary.json", "dict"))
 
 hiddenimports.extend(
     [
         "tkinter",
         "core.audio",
         "core.dictionary",
+        "core.glossary",
         "core.kolobok",
+        "core.multidict",
+        "core.phrasetm",
         "core.pipeline",
         "core.subtitles",
         "core.transcribe",

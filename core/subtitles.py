@@ -13,11 +13,10 @@ from .audio import get_ffmpeg
 
 def format_time(seconds: float) -> str:
     """Format seconds as an SRT timestamp: HH:MM:SS,mmm."""
-    seconds = max(0.0, float(seconds))
-    hours = int(seconds // 3600)
-    minutes = int((seconds % 3600) // 60)
-    secs = int(seconds % 60)
-    millis = int((seconds - int(seconds)) * 1000)
+    total_ms = max(0, round(float(seconds) * 1000))
+    hours, rem = divmod(total_ms, 3_600_000)
+    minutes, rem = divmod(rem, 60_000)
+    secs, millis = divmod(rem, 1000)
     return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
 
 
@@ -32,6 +31,7 @@ def build_srt(segments: Sequence, translations: Sequence[str]) -> str:
         clean = " ".join(str(text).split())
         if clean:
             cues.append((max(0.0, float(seg.start)), max(0.0, float(seg.end)), clean))
+    cues.sort(key=lambda item: item[0])
 
     blocks: List[str] = []
     for index, (start, end, clean) in enumerate(cues):
@@ -39,8 +39,9 @@ def build_srt(segments: Sequence, translations: Sequence[str]) -> str:
             end = start + 0.3
         if index + 1 < len(cues):
             next_start = cues[index + 1][0]
-            if end > next_start:
-                end = max(start + 0.05, next_start - 0.01)
+            if end >= next_start:
+                # Never let a cue end after the next cue begins.
+                end = min(end, max(start + 0.001, next_start - 0.01))
         blocks.append(
             f"{len(blocks) + 1}\n{format_time(start)} --> {format_time(end)}\n{clean}\n"
         )

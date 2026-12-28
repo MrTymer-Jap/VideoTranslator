@@ -35,24 +35,27 @@ def main():
           not _is_garbage("NHK", "Национальный оркестр NHK", "ru"))
 
     t = Translator()
-    attention = t.translate_text("Attention!", "en", "ru")
-    check("en->ru Attention", attention == "Внимание!")
-    print("   Attention! ->", attention)
+    if t._google("Attention!", "en", "ru"):
+        attention = t.translate_text("Attention!", "en", "ru")
+        check("en->ru Attention", attention == "Внимание!")
+        print("   Attention! ->", attention)
 
-    peanut = t.translate_text("Peanut butter and pineapple.", "en", "ru")
-    check("en->ru peanut butter and pineapple",
-          "арахис" in peanut.lower() and "ананас" in peanut.lower())
-    print("   Peanut butter and pineapple. ->", peanut)
+        peanut = t.translate_text("Peanut butter and pineapple.", "en", "ru")
+        check("en->ru peanut butter and pineapple",
+              "арахис" in peanut.lower() and "ананас" in peanut.lower())
+        print("   Peanut butter and pineapple. ->", peanut)
 
-    greeting = t.translate_text("Hello, how are you today?", "en", "ru")
-    check("en->ru greeting is coherent",
-          "сегодня" in greeting.lower() and "собака" not in greeting.lower())
-    print("   Hello, how are you today? ->", greeting)
+        greeting = t.translate_text("Hello, how are you today?", "en", "ru")
+        check("en->ru greeting is coherent",
+              "сегодня" in greeting.lower() and "собака" not in greeting.lower())
+        print("   Hello, how are you today? ->", greeting)
 
-    japanese = t.translate_text("今日はいい天気ですね。", "ja", "ru")
-    check("ja->ru weather",
-          "погода" in japanese.lower() and "сегодня" in japanese.lower())
-    print("   今日はいい天気ですね。 ->", japanese)
+        japanese = t.translate_text("今日はいい天気ですね。", "ja", "ru")
+        check("ja->ru weather",
+              "погода" in japanese.lower() and "сегодня" in japanese.lower())
+        print("   今日はいい天気ですね。 ->", japanese)
+    else:
+        print("SKIP live MT checks (online provider unavailable / rate-limited)")
 
     # Offline dictionaries for every GUI language.
     multi = MultilingualDictionary()
@@ -69,6 +72,9 @@ def main():
     check("garbage filter uses dictionary",
           _is_garbage("Hello, how are you today?", "Не переживай моя собака добрая",
                       "ru", "en", multi))
+    check("primary MT is not dropped by idiomatic gloss mismatch",
+          t._check("i m a dog", "Я пёс.", "en", "ru", plausibility=False) == "Я пёс."
+          and t._check("i m a dog", "Я пёс.", "en", "ru") == "")
     check("infer Arabic script", _infer_language_by_script("مرحبا بالعالم هذا اختبار") == "ar")
     check("infer Korean script", _infer_language_by_script("안녕하세요 오늘 날씨가 좋습니다") == "ko")
 

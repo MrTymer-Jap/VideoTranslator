@@ -18,9 +18,12 @@ from typing import List, Optional
 import requests
 
 from .dictionary import JapaneseDictionary
+from .glossary import Glossary
 from .multidict import LANGUAGES, MultilingualDictionary
+from .phrasetm import PhraseTM, normalize
 
 _GOOGLE_URL = "https://translate.googleapis.com/translate_a/single"
+_GOOGLE_ALT_URL = "https://clients5.google.com/translate_a/t"
 _MYMEMORY_URL = "https://api.mymemory.translated.net/get"
 _LIBRETRANSLATE_URL = "https://libretranslate.com/translate"
 _MAX_CHARS = 450  # MyMemory accepts at most 500 characters per request.
@@ -47,23 +50,25 @@ def _is_garbage(
     upper = translated.upper()
     if "MYMEMORY WARNING" in upper or "QUOTA" in upper:
         return True
-    if translated.lower() == html.unescape(source).strip().lower():
+    clean_source = Glossary.mask_tokens(html.unescape(source))
+    clean_translated = Glossary.mask_tokens(translated)
+    if clean_translated.strip().lower() == clean_source.strip().lower():
         return True
-    if target != "ja" and _CJK_RE.search(translated):
+    if target != "ja" and _CJK_RE.search(clean_translated):
         return True
-    if _DICT_MARKERS.search(translated):
+    if _DICT_MARKERS.search(clean_translated):
         return True
-    if target == "ru" and not _CYRILLIC_RE.search(translated):
+    if target == "ru" and not _CYRILLIC_RE.search(clean_translated):
         return True
     if target == "ru" and source.lower() == "en":
-        latin = len(_LATIN_RE.findall(translated))
-        cyrillic = len(_CYRILLIC_RE.findall(translated))
+        latin = len(_LATIN_RE.findall(clean_translated))
+        cyrillic = len(_CYRILLIC_RE.findall(clean_translated))
         if latin > cyrillic:
             return True
     if (
         target == "ru"
         and multidict is not None
-        and not multidict.is_plausible(source, translated, source_lang)
+        and not multidict.is_plausible(clean_source, clean_translated, source_lang)
     ):
         return True
     return False
@@ -119,6 +124,8 @@ class Translator:
     ) -> None:
         self.dictionary = japanese_dictionary or JapaneseDictionary()
         self.multidict = MultilingualDictionary()
+        self.glossary = Glossary()
+        self.phrases = PhraseTM()
         self.email = email
         self.timeout = timeout
         self.last_engine = ""
@@ -131,15 +138,56 @@ class Translator:
         if not text or not text.strip():
             return ""
         if source == target:
-            return text
+            return self.glossary.fix_russian(text) if source == "ru" else text
         results: List[str] = []
         for chunk in chunk_text(text):
-            translated = self._translate_chunk(chunk, source, target)
-            results.append(translated if translated else chunk)
-        return " ".join(results)
+            protected, tokens = self.glossary.protect(chunk, source)
+            if tokens and self.glossary.is_only_tokens(protected, tokens):
+                # MT would see only placeholder tokens and reject its own
+                # unchanged reply; restore the glossary directly instead.
+                translated = self.glossary.restore(protected, tokens)
+                self.last_engine = "glossary"
+            else:
+                phrase = self._phrase_lookup(protected, source) if target == "ru" else ""
+                if phrase:
+                    translated = self.glossary.restore(
+                        self.glossary.fix_russian(phrase), tokens
+                    )
+                    self.last_engine = "phrase-tm"
+                else:
+                    translated = self._translate_chunk(protected, source, target)
+                    if translated:
+                        translated = self.glossary.restore(
+                            self.glossary.fix_russian(translated), tokens
+                        )
+            results.append(translated)
+        return " ".join(results).strip()
 
-    def _check(self, source: str, translated: str, source_lang: str, target: str) -> str:
-        if _is_garbage(source, translated, target, source_lang, self.multidict):
+    def _phrase_lookup(self, protected: str, source: str) -> str:
+        """Return a human-verified phrase-TM hit only when it looks trustworthy."""
+        phrase = self.phrases.lookup(protected, source)
+        if not phrase:
+            return ""
+        key = normalize(protected)
+        min_chars = 4 if source in ("ja", "zh", "ko", "th") else 8
+        # Single-word Tatoeba pairs are often context-bound interjections
+        # ("die" -> "Умри!"), so require a longer exact match for them.
+        if len(key.split()) < 2 and len(key) < min_chars:
+            return ""
+        if _is_garbage(protected, phrase, "ru"):
+            return ""
+        return phrase
+
+    def _check(
+        self,
+        source: str,
+        translated: str,
+        source_lang: str,
+        target: str,
+        plausibility: bool = True,
+    ) -> str:
+        multidict = self.multidict if plausibility else None
+        if _is_garbage(source, translated, target, source_lang, multidict):
             return ""
         return translated
 
@@ -166,37 +214,79 @@ class Translator:
         if translated:
             self.last_engine = "libretranslate"
             return translated
-        if source == "ja":
-            fallback = self._dictionary_fallback(text, target)
-            if fallback:
-                self.last_engine = "dictionary"
-            return fallback
-        if target == "ru" and source in LANGUAGES:
-            fallback = ", ".join(self.multidict.content_meanings(text, source))
+        # Word-by-word glosses are only readable for very short fragments;
+        # for full sentences they produce the "внимание, образец, рука, чтобы"
+        # word salad that ruined subtitles, so drop the cue instead.
+        if len(text) <= 24 and len(text.split()) <= 4:
+            fallback = self._short_gloss(text, source, target)
             if fallback:
                 self.last_engine = "dictionary"
                 return fallback
         return ""
 
-    def _google(self, text: str, source: str, target: str) -> str:
-        """Translate via the public no-key Google Translate endpoint."""
+    def _short_gloss(self, text: str, source: str, target: str) -> str:
+        if target != "ru":
+            return ""
+        if source == "ja":
+            values = []
+            for word in self.dictionary.extract_content_words(text):
+                russian = self.dictionary.russian_meanings(word)
+                if russian:
+                    values.append(russian[0])
+            return ", ".join(values[:3])
+        if source in LANGUAGES:
+            return ", ".join(self.multidict.content_meanings(text, source, limit=3))
+        return ""
+
+    def _google(self, text: str, source: str, target: str, plausibility: bool = False) -> str:
+        """Translate via public no-key Google endpoints (primary + backup host).
+
+        Google is the primary engine; its accurate but sometimes idiomatic
+        output is not filtered by the offline word-gloss plausibility heuristic
+        (that guard exists for random MyMemory/LibreTranslate TM hits).
+        """
         params = {"client": "gtx", "sl": source, "tl": target, "dt": "t", "q": text}
+        translated = ""
         try:
             resp = self._session.get(
                 _GOOGLE_URL, params=params, timeout=self.timeout
             )
             resp.raise_for_status()
             data = resp.json()
-        except (requests.RequestException, ValueError):
-            return ""
-        try:
             translated = "".join(
                 part[0] for part in data[0] if part and part[0]
             )
-        except (IndexError, TypeError):
-            return ""
+        except (requests.RequestException, ValueError, IndexError, TypeError):
+            translated = ""
+        if not translated:
+            # Separate Google host/endpoint with its own rate-limit bucket.
+            try:
+                resp = self._session.get(
+                    _GOOGLE_ALT_URL,
+                    params={
+                        "client": "dict-chrome-ex",
+                        "sl": source,
+                        "tl": target,
+                        "q": text,
+                    },
+                    timeout=self.timeout,
+                )
+                resp.raise_for_status()
+                data = resp.json()
+                if isinstance(data, list) and data:
+                    head = data[0]
+                    if isinstance(head, str):
+                        translated = head
+                    elif isinstance(head, list):
+                        translated = "".join(
+                            str(part[0] if isinstance(part, list) else part)
+                            for part in head
+                            if part
+                        )
+            except (requests.RequestException, ValueError, IndexError, TypeError):
+                translated = ""
         translated = html.unescape(translated).strip()
-        if not self._check(source, translated, source, target):
+        if not self._check(source, translated, source, target, plausibility=plausibility):
             return ""
         return translated
 
@@ -246,27 +336,3 @@ class Translator:
             return ""
         return translated
 
-    def _dictionary_fallback(self, text: str, target: str) -> str:
-        """Translation built from the offline Russian JMdict dictionary.
-
-        Used when online translation services are unavailable or returned the
-        Japanese source unchanged. No network request is needed for Russian.
-        """
-        meanings: List[str] = []
-        for word in self.dictionary.extract_content_words(text):
-            if target == "ru":
-                russian = self.dictionary.russian_meanings(word)
-                if russian:
-                    meanings.append(russian[0])
-                    continue
-            entry = self.dictionary.lookup(word)
-            if not entry:
-                continue
-            if entry.russian and target == "ru":
-                meanings.append(entry.russian[0])
-            elif entry.english:
-                gloss = entry.english[0]
-                if target not in ("en", "ja"):
-                    gloss = self._mymemory(gloss, "en", target) or gloss
-                meanings.append(gloss)
-        return ", ".join(meanings)

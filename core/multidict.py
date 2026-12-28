@@ -11,6 +11,7 @@ import gzip
 import json
 import re
 import threading
+import unicodedata
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -122,27 +123,36 @@ class MultilingualDictionary:
                 break
         return result
 
+    @staticmethod
+    def _stem(word: str) -> str:
+        """Fold stress marks and ё/е so dictionary glosses match inflected Russian."""
+        folded = unicodedata.normalize("NFKD", word.lower().replace("ё", "е"))
+        return "".join(ch for ch in folded if unicodedata.category(ch) != "Mn")
+
     def is_plausible(self, source: str, translated: str, lang: str) -> bool:
         """Reject Russian text sharing no vocabulary with the source sentence.
 
         Protects against MyMemory-style random translation-memory hits, e.g.
         "Hello, how are you today?" -> "Не переживай моя собака добрая".
-        Only applies when at least three source words are known offline.
+        Only applies when at least four source words are known offline.
         """
         if lang not in LANGUAGES or lang == "ru" or not translated:
             return True
         words = self.tokenize(source, lang)
-        if len(words) < 3:
+        if len(words) < 4:
             return True
-        glosses = [self.meanings(w, lang)[0] for w in words if self.meanings(w, lang)]
-        if len(glosses) < 3:
+        glosses = [gloss for w in words for gloss in self.meanings(w, lang)[:1] if gloss]
+        if len(glosses) < 4:
             return True
-        stems = {g[:4].lower() for g in glosses if len(g) >= 2}
+        stems = {self._stem(g)[:4] for g in glosses if len(self._stem(g)) >= 2}
+        short_stems = {self._stem(g)[:3] for g in glosses if len(self._stem(g)) >= 3}
         russian_words = re.findall(r"[а-яё]+", translated.lower())
         for word in russian_words:
-            stem = word[:4]
+            stem = self._stem(word)[:4]
             if len(stem) < 2:
                 continue
             if any(stem.startswith(s) or s.startswith(stem) for s in stems):
+                return True
+            if len(stem) >= 3 and stem[:3] in short_stems:
                 return True
         return False

@@ -259,8 +259,8 @@ class App(ctk.CTk):
             content,
             text=(
                 "Речь обрабатывается локально · перевод: Google / MyMemory / LibreTranslate · "
-                "японские словари: JMdict, Warodai (CC BY-NC-ND 3.0), "
-                "Колобок (CC BY-SA 4.0)"
+                "офлайн-словари: JMdict, Warodai (CC BY-NC-ND 3.0), Колобок (CC BY-SA 4.0), "
+                "FreeDict (GPL/CC BY-SA), Tatoeba (CC BY 2.0 FR)"
             ),
             font=ctk.CTkFont(size=11), text_color="#6B7280",
         ).grid(row=5, column=0, sticky="w", padx=26, pady=(12, 18))
@@ -274,6 +274,11 @@ class App(ctk.CTk):
         def warm() -> None:
             self._dictionary.warodai_size()
             self._dictionary.kolobok_size()
+            from core.multidict import MultilingualDictionary
+            from core.phrasetm import PhraseTM
+
+            MultilingualDictionary().size("en")
+            PhraseTM().size("en")
 
         threading.Thread(target=warm, daemon=True).start()
 
@@ -412,7 +417,10 @@ def _selftest() -> None:
     import tempfile
     import traceback
 
-    if hasattr(sys.stdout, "reconfigure"):
+    if sys.stdout is None:
+        # Windowed PyInstaller builds have no console; keep prints harmless.
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    elif hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     lines: list[str] = []
@@ -432,10 +440,14 @@ def _selftest() -> None:
                      "warodai_txt.zip", "kolobok_ru_index.json.gz"):
             if not (base / name).exists():
                 raise FileNotFoundError(str(base / name))
+        if not (base / "custom_glossary.json").exists():
+            raise FileNotFoundError(str(base / "custom_glossary.json"))
         from core.multidict import LANGUAGES
         for lang in LANGUAGES:
             if not (base / f"lang_{lang}_ru.json.gz").exists():
                 raise FileNotFoundError(str(base / f"lang_{lang}_ru.json.gz"))
+            if lang != "ru" and not (base / f"phrases_{lang}_ru.json.gz").exists():
+                raise FileNotFoundError(str(base / f"phrases_{lang}_ru.json.gz"))
         return base
 
     check("executable", lambda: sys.executable)
@@ -462,9 +474,17 @@ def _selftest() -> None:
                                                 ("en", "ja", "es", "fr", "de", "zh",
                                                  "ko", "it", "pt", "ar", "hi", "th", "vi")))
     check("en dictionary lookup", lambda: multi.meanings("hello", "en"))
-    app = App()
-    check("GUI", lambda: "created")
-    app.destroy()
+    from core.phrasetm import PhraseTM
+    phrases = PhraseTM()
+    check("phrase memory en", lambda: phrases.size("en") > 10000)
+    check("phrase lookup", lambda: phrases.lookup("I love you", "en"))
+
+    def _gui() -> str:
+        app = App()
+        app.destroy()
+        return "created"
+
+    check("GUI", _gui)
 
     out = Path(tempfile.gettempdir()) / "videotranslator_selftest.txt"
     out.write_text("\n".join(lines), encoding="utf-8")
@@ -476,7 +496,9 @@ def _beta(video: str, model: str = "small") -> None:
     import tempfile
     import time
 
-    if hasattr(sys.stdout, "reconfigure"):
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    elif hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
     lines: list[str] = []
