@@ -139,9 +139,13 @@ class TranslationPipeline:
             dictionary = JapaneseDictionary()
             translator = Translator(japanese_dictionary=dictionary, email=opts.translate_email)
             source = detected if opts.source_lang == "auto" else opts.source_lang
-            sample = " ".join(seg.text for seg in segments[:10])
+            sample = " ".join(seg.text for seg in segments)[:3000]
             confidence = getattr(transcriber, "last_language_probability", 1.0)
-            script_lang = _infer_language_by_script(sample)
+            script_lang = (
+                _infer_language_by_script(sample)
+                if opts.source_lang == "auto"
+                else None
+            )
             if script_lang and source != script_lang:
                 self._log(
                     f"Script mismatches detected language ({detected}) — "

@@ -84,7 +84,8 @@ def main():
     offline._libretranslate = lambda *a: ""
     es_fallback = offline.translate_text("casa agua amigo", "es", "ru")
     check("offline es->ru fallback", "дом" in es_fallback and "вода" in es_fallback)
-    check("fallback engine label", offline.last_engine == "dictionary")
+    check("offline engine label",
+          offline.last_engine in ("dictionary", "phrase-tm", "cache"))
     print("   es offline ->", es_fallback)
 
     print("\nALL TRANSLATION QUALITY TESTS PASSED")

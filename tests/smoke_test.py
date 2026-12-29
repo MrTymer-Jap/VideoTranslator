@@ -36,12 +36,15 @@ def main():
     check("Kolobok fallback", kolobok is not None and kolobok.source == "kolobok")
 
     t = Translator(japanese_dictionary=d)
-    en_ru = t.translate_text("Hello, how are you today?", "en", "ru")
-    check("en->ru", bool(en_ru) and en_ru != "Hello, how are you today?")
-    print("   en->ru:", en_ru)
-    ja_ru = t.translate_text("こんにちは、今日はいい天気ですね。", "ja", "ru")
-    check("ja->ru", bool(ja_ru))
-    print("   ja->ru:", ja_ru)
+    if t._google("Attention!", "en", "ru"):
+        en_ru = t.translate_text("Hello, how are you today?", "en", "ru")
+        check("en->ru", bool(en_ru) and en_ru != "Hello, how are you today?")
+        print("   en->ru:", en_ru)
+        ja_ru = t.translate_text("こんにちは、今日はいい天気ですね。", "ja", "ru")
+        check("ja->ru", bool(ja_ru))
+        print("   ja->ru:", ja_ru)
+    else:
+        print("SKIP online MT checks (provider rate-limited)")
 
     segments = [Segment(0.0, 2.5, "Hello"), Segment(3.0, 5.0, "World")]
     srt = build_srt(segments, ["Привет", "Мир"])

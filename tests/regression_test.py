@@ -98,6 +98,37 @@ def main():
     check("empty word alignment falls back",
           _split_segment(empty_words) == [Segment(0.0, 2.0, "Hello there")])
 
+    # Phrase-TM as last-resort offline fallback and disk cache reuse.
+    offline = Translator()
+    calls = []
+
+    def fake_google(text, source, target, plausibility=False):
+        calls.append(text)
+        if "Zebra quarantine" in text:
+            return "Зебра карантинный протокол " + text.split()[-1].rstrip(".") + "."
+        return ""
+
+    offline._google = fake_google
+    offline._mymemory = lambda *a: ""
+    offline._libretranslate = lambda *a: ""
+    tm_hit = offline.translate_text("I love you", "en", "ru")
+    check("phrase-TM last-resort fallback", "люблю" in tm_hit.lower())
+    check("phrase-TM engine label", offline.last_engine == "phrase-tm")
+
+    cached = Translator()
+    cached._google = fake_google
+    cached._mymemory = lambda *a: ""
+    cached._libretranslate = lambda *a: ""
+    import uuid
+
+    token = uuid.uuid4().hex[:8]
+    unique = f"Zebra quarantine protocol {token}."
+    before = len(calls)
+    first = cached.translate_text(unique, "en", "ru")
+    second = cached.translate_text(unique, "en", "ru")
+    check("translation cached", first and first == second and len(calls) == before + 1)
+    check("cache engine label", cached.last_engine == "cache")
+
     print("\nALL REGRESSION TESTS PASSED")
 
 

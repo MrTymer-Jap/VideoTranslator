@@ -11,8 +11,13 @@ dictionaries (see ``dictionary.py``) to build an offline word-level fallback.
 
 from __future__ import annotations
 
+import atexit
+import gzip
 import html
+import json
+import os
 import re
+from pathlib import Path
 from typing import List, Optional
 
 import requests
@@ -27,6 +32,13 @@ _GOOGLE_ALT_URL = "https://clients5.google.com/translate_a/t"
 _MYMEMORY_URL = "https://api.mymemory.translated.net/get"
 _LIBRETRANSLATE_URL = "https://libretranslate.com/translate"
 _MAX_CHARS = 450  # MyMemory accepts at most 500 characters per request.
+_CACHE_LIMIT = 20000
+_CACHE_PATH = (
+    Path(os.environ.get("LOCALAPPDATA") or Path.home())
+    / "AiTranslator"
+    / "mt_cache.json.gz"
+)
+_CACHE_REGISTERED = False
 
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?。！？])\s+")
 _CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]")
@@ -35,6 +47,56 @@ _LATIN_RE = re.compile(r"[A-Za-z]")
 # MyMemory often returns dictionary entries ("1) ((тж.) ...) бить; ударять")
 # instead of an actual translation for short fragments.
 _DICT_MARKERS = re.compile(r"(?m)^\s*\d+\)|\(\(|\(тж\.|\bсм\.\s|^\s*【")
+
+
+_CACHE: dict[str, str] = {}
+_CACHE_LOADED = False
+_CACHE_DIRTY = False
+
+
+def _load_cache() -> dict[str, str]:
+    global _CACHE_LOADED
+    if _CACHE_LOADED:
+        return _CACHE
+    _CACHE_LOADED = True
+    if _CACHE_PATH.exists():
+        try:
+            with gzip.open(_CACHE_PATH, "rt", encoding="utf-8") as handle:
+                data = json.load(handle)
+            if isinstance(data, dict):
+                _CACHE.update(data)
+        except (OSError, ValueError, UnicodeError):
+            pass
+    return _CACHE
+
+
+def _cache_store(key: str, value: str) -> None:
+    global _CACHE_DIRTY
+    _CACHE[key] = value
+    _CACHE_DIRTY = True
+    if len(_CACHE) > _CACHE_LIMIT:
+        for _ in range(len(_CACHE) - _CACHE_LIMIT):
+            _CACHE.pop(next(iter(_CACHE)), None)
+
+
+def _save_cache() -> None:
+    if not _CACHE_DIRTY:
+        return
+    try:
+        _CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _CACHE_PATH.with_suffix(".tmp")
+        with gzip.open(tmp, "wt", encoding="utf-8") as handle:
+            json.dump(_CACHE, handle, ensure_ascii=False)
+        tmp.replace(_CACHE_PATH)
+    except OSError:
+        pass
+
+
+atexit.register(_save_cache)
+
+
+def _cache_key(text: str, source: str, target: str) -> str:
+    return f"{source}|{target}|{normalize(text)}"
 
 
 def _is_garbage(
@@ -60,7 +122,7 @@ def _is_garbage(
         return True
     if target == "ru" and not _CYRILLIC_RE.search(clean_translated):
         return True
-    if target == "ru" and source.lower() == "en":
+    if target == "ru" and source.lower() in ("en", "es", "fr", "de", "it", "pt", "vi"):
         latin = len(_LATIN_RE.findall(clean_translated))
         cyrillic = len(_CYRILLIC_RE.findall(clean_translated))
         if latin > cyrillic:
@@ -139,6 +201,7 @@ class Translator:
             return ""
         if source == target:
             return self.glossary.fix_russian(text) if source == "ru" else text
+        cache = _load_cache()
         results: List[str] = []
         for chunk in chunk_text(text):
             protected, tokens = self.glossary.protect(chunk, source)
@@ -147,19 +210,33 @@ class Translator:
                 # unchanged reply; restore the glossary directly instead.
                 translated = self.glossary.restore(protected, tokens)
                 self.last_engine = "glossary"
+                results.append(translated)
+                continue
+
+            phrase = ""
+            if target == "ru":
+                # Try the original chunk first: protected names would not match
+                # a phrase-TM entry stored with the real name.
+                phrase = self._phrase_lookup(chunk, source) or self._phrase_lookup(
+                    protected, source
+                )
+            if phrase:
+                translated = phrase
+                self.last_engine = "phrase-tm"
             else:
-                phrase = self._phrase_lookup(protected, source) if target == "ru" else ""
-                if phrase:
-                    translated = self.glossary.restore(
-                        self.glossary.fix_russian(phrase), tokens
-                    )
-                    self.last_engine = "phrase-tm"
+                key = _cache_key(chunk, source, target)
+                cached = cache.get(key)
+                if cached:
+                    translated = cached
+                    self.last_engine = "cache"
                 else:
                     translated = self._translate_chunk(protected, source, target)
                     if translated:
-                        translated = self.glossary.restore(
-                            self.glossary.fix_russian(translated), tokens
-                        )
+                        _cache_store(key, translated)
+            if translated:
+                translated = self.glossary.restore(
+                    self.glossary.fix_russian(translated), tokens
+                )
             results.append(translated)
         return " ".join(results).strip()
 
@@ -214,6 +291,11 @@ class Translator:
         if translated:
             self.last_engine = "libretranslate"
             return translated
+        if target == "ru":
+            phrase = self._phrase_lookup(text, source)
+            if phrase:
+                self.last_engine = "phrase-tm"
+                return phrase
         # Word-by-word glosses are only readable for very short fragments;
         # for full sentences they produce the "внимание, образец, рука, чтобы"
         # word salad that ruined subtitles, so drop the cue instead.
