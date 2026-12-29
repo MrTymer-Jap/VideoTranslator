@@ -81,7 +81,7 @@ python app.py
 ### Готовый exe
 
 Готовый файл можно скачать из релиза:
-https://github.com/MrTymer-Jap/VideoTranslator/releases/download/v1.5/VideoTranslator.exe
+https://github.com/MrTymer-Jap/VideoTranslator/releases/download/v1.6/VideoTranslator.exe
 
 Или собрать самостоятельно — он находится в `dist\VideoTranslator.exe`
 после запуска `build_exe.bat`.
