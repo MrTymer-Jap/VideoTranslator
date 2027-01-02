@@ -64,7 +64,11 @@ def _load_cache() -> dict[str, str]:
             with gzip.open(_CACHE_PATH, "rt", encoding="utf-8") as handle:
                 data = json.load(handle)
             if isinstance(data, dict):
-                _CACHE.update(data)
+                _CACHE.update(
+                    (key, value)
+                    for key, value in data.items()
+                    if "ZZGLOSS" not in value.upper()
+                )
         except (OSError, ValueError, UnicodeError):
             pass
     return _CACHE
@@ -231,7 +235,9 @@ class Translator:
                     self.last_engine = "cache"
                 else:
                     translated = self._translate_chunk(protected, source, target)
-                    if translated:
+                    if translated and not tokens:
+                        # Never cache placeholder tokens: their numeric indices
+                        # depend on the current glossary and would break later.
                         _cache_store(key, translated)
             if translated:
                 translated = self.glossary.restore(
