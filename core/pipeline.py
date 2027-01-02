@@ -11,6 +11,7 @@ from typing import Callable, List, Optional
 
 from .audio import extract_audio, get_ffmpeg
 from .dictionary import JapaneseDictionary
+from .spellcheck import RussianSpellChecker
 from .subtitles import burn_subtitles, write_srt
 from .transcribe import Segment, Transcriber
 from .translate import Translator
@@ -68,6 +69,7 @@ class PipelineOptions:
     output_video: str = ""
     model_size: str = "small"
     translate_email: Optional[str] = None
+    spell_check_ru: bool = False
 
 
 @dataclass
@@ -173,6 +175,14 @@ class TranslationPipeline:
                 f"requested={opts.source_lang} detected={detected} "
                 f"used={source} target={opts.target_lang} model={opts.model_size}"
             ]
+            # Проверка орфографии в реальном времени (создаём один экземпляр)
+            spell_checker = None
+            if opts.spell_check_ru and opts.target_lang == "ru":
+                spell_checker = RussianSpellChecker.from_dict_dir(
+                    Path(__file__).resolve().parent.parent / "dict"
+                )
+                self._log("Орфография: включена проверка в реальном времени.", "muted")
+
             for i, seg in enumerate(segments, start=1):
                 self._check_cancel()
                 translated = translator.translate_text(seg.text, source, opts.target_lang)
@@ -180,6 +190,22 @@ class TranslationPipeline:
                 engine = translator.last_engine or "none"
                 engines[engine] += 1
                 report.append(f"{i}. [{engine}] {seg.text} -> {translated}")
+
+                # Проверка орфографии каждого фрагмента в реальном времени
+                if spell_checker is not None and translated.strip():
+                    issues = spell_checker.check_fragment(translated, i - 1)
+                    if issues:
+                        bad_words = ", ".join(
+                            f"'{it.word}'"
+                            + (f" -> {', '.join(it.suggestions)}" if it.suggestions else "")
+                            for it in issues[:3]
+                        )
+                        extra = f" (+{len(issues) - 3} ещё)" if len(issues) > 3 else ""
+                        self._log(
+                            f"  фрагмент {i}: орфография — {bad_words}{extra}",
+                            "muted",
+                        )
+
                 if i % 5 == 0 or i == len(segments):
                     self._log(f"  translated {i}/{len(segments)}")
                     self.progress_cb(45 + int(35 * i / len(segments)))
@@ -200,6 +226,48 @@ class TranslationPipeline:
             if opts.output_srt:
                 result.srt_path = srt_path
                 self._log(f"Subtitles saved: {srt_path}")
+
+                if opts.spell_check_ru and opts.target_lang == "ru":
+                    self._log("Проверка орфографии субтитров (русский)...")
+                    try:
+                        checker = RussianSpellChecker.from_dict_dir(
+                            Path(__file__).resolve().parent.parent / "dict"
+                        )
+                        issues = checker.check_srt(srt_path)
+                        if issues:
+                            self._log(
+                                f"Орфография: найдено {len(issues)} подозрительных слов.",
+                                "muted",
+                            )
+                            # Покажем первые 10 в отчёте
+                            report_path = (
+                                Path(tempfile.gettempdir())
+                                / "videotranslator_spellcheck.txt"
+                            )
+                            lines = [
+                                f"Субтитры: {srt_path}",
+                                f"Подозрительных слов: {len(issues)}",
+                                "",
+                            ]
+                            for issue in issues[:20]:
+                                sugg = (
+                                    ", ".join(issue.suggestions)
+                                    if issue.suggestions
+                                    else "—"
+                                )
+                                lines.append(
+                                    f"строка {issue.line}: '{issue.word}' -> {sugg}"
+                                )
+                            report_path.write_text(
+                                "\n".join(lines), encoding="utf-8"
+                            )
+                            self._log(f"Отчёт орфографии: {report_path}")
+                        else:
+                            self._log("Орфография: ошибок не найдено.", "success")
+                    except Exception as exc:  # noqa: BLE001
+                        self._log(
+                            f"Орфография: проверка не удалась ({exc})", "error"
+                        )
             self.progress_cb(85)
             self._check_cancel()
 

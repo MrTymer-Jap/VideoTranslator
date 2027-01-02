@@ -166,6 +166,7 @@ class App(ctk.CTk):
         card.grid(row=2, column=0, sticky="ew", padx=26, pady=(0, 12))
         self.srt_var = ctk.BooleanVar(value=True)
         self.burn_var = ctk.BooleanVar(value=False)
+        self.spell_var = ctk.BooleanVar(value=False)
         ctk.CTkSwitch(
             body, text="Сохранить файл субтитров (.srt)",
             variable=self.srt_var, font=ctk.CTkFont(size=13),
@@ -176,32 +177,37 @@ class App(ctk.CTk):
             variable=self.burn_var, font=ctk.CTkFont(size=13),
             progress_color=ACCENT,
         ).grid(row=0, column=1, sticky="w")
+        ctk.CTkSwitch(
+            body, text="Проверять орфографию субтитров (русский)",
+            variable=self.spell_var, font=ctk.CTkFont(size=13),
+            progress_color=ACCENT,
+        ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
         ctk.CTkLabel(
             body, text="Модель распознавания", font=ctk.CTkFont(size=12),
             text_color=TEXT_MUTED,
-        ).grid(row=1, column=0, sticky="w", pady=(16, 6))
+        ).grid(row=2, column=0, sticky="w", pady=(16, 6))
         self.model_var = ctk.StringVar(value="small")
         ctk.CTkComboBox(
             body, values=MODEL_SIZES, variable=self.model_var,
             state="readonly", height=36, width=150, corner_radius=9,
             font=combo_font, dropdown_font=combo_font,
-        ).grid(row=2, column=0, sticky="w")
+        ).grid(row=3, column=0, sticky="w")
         ctk.CTkLabel(
             body,
             text="tiny — быстро, small — оптимально, large-v3 — точнее, но медленнее",
             font=ctk.CTkFont(size=11), text_color=TEXT_MUTED,
-        ).grid(row=2, column=1, sticky="w", padx=(16, 0))
+        ).grid(row=3, column=1, sticky="w", padx=(16, 0))
 
         ctk.CTkLabel(
             body, text="Email для MyMemory (необязательно)",
             font=ctk.CTkFont(size=12), text_color=TEXT_MUTED,
-        ).grid(row=3, column=0, sticky="w", pady=(14, 6))
+        ).grid(row=4, column=0, sticky="w", pady=(14, 6))
         self.email_var = ctk.StringVar()
         ctk.CTkEntry(
             body, textvariable=self.email_var, height=36, corner_radius=9,
             placeholder_text="Увеличивает дневной лимит перевода",
-        ).grid(row=4, column=0, columnspan=2, sticky="ew")
+        ).grid(row=5, column=0, columnspan=2, sticky="ew")
 
         # --- Actions
         actions = ctk.CTkFrame(content, fg_color="transparent")
@@ -338,6 +344,7 @@ class App(ctk.CTk):
             output_video=(str(base) + ".subbed.mp4") if burn_video else "",
             model_size=self.model_var.get(),
             translate_email=self.email_var.get().strip() or None,
+            spell_check_ru=self.spell_var.get(),
         )
 
         self._cancel = threading.Event()

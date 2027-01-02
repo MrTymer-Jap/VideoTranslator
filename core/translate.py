@@ -122,7 +122,7 @@ def _is_garbage(
         return True
     if target == "ru" and not _CYRILLIC_RE.search(clean_translated):
         return True
-    if target == "ru" and source.lower() in ("en", "es", "fr", "de", "it", "pt", "vi"):
+    if target == "ru" and source_lang.lower() in ("en", "es", "fr", "de", "it", "pt", "vi"):
         latin = len(_LATIN_RE.findall(clean_translated))
         cyrillic = len(_CYRILLIC_RE.findall(clean_translated))
         if latin > cyrillic:
@@ -368,7 +368,7 @@ class Translator:
             except (requests.RequestException, ValueError, IndexError, TypeError):
                 translated = ""
         translated = html.unescape(translated).strip()
-        if not self._check(source, translated, source, target, plausibility=plausibility):
+        if not self._check(text, translated, source, target, plausibility=plausibility):
             return ""
         return translated
 
@@ -393,7 +393,7 @@ class Translator:
             return ""
         translated = (data.get("responseData") or {}).get("translatedText", "")
         translated = html.unescape(translated).strip()
-        if not self._check(source, translated, source, target):
+        if not self._check(text, translated, source, target):
             return ""
         return translated
 
@@ -414,7 +414,7 @@ class Translator:
         except (requests.RequestException, ValueError):
             return ""
         translated = html.unescape(data.get("translatedText", "")).strip()
-        if not self._check(source, translated, source, target):
+        if not self._check(text, translated, source, target):
             return ""
         return translated
 
