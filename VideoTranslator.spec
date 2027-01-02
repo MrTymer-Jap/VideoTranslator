@@ -41,6 +41,7 @@ for _path in sorted(Path("dict").glob("lang_*_ru.json.gz")):
 for _path in sorted(Path("dict").glob("phrases_*_ru.json.gz")):
     datas.append((str(_path), "dict"))
 datas.append(("dict/custom_glossary.json", "dict"))
+datas.append(("dict/spell_ignore.txt", "dict"))
 
 hiddenimports.extend(
     [
@@ -52,6 +53,7 @@ hiddenimports.extend(
         "core.multidict",
         "core.phrasetm",
         "core.pipeline",
+        "core.spellcheck",
         "core.subtitles",
         "core.transcribe",
         "core.translate",

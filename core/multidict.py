@@ -134,15 +134,15 @@ class MultilingualDictionary:
 
         Protects against MyMemory-style random translation-memory hits, e.g.
         "Hello, how are you today?" -> "Не переживай моя собака добрая".
-        Only applies when at least four source words are known offline.
+        Only applies when at least two source words are known offline.
         """
         if lang not in LANGUAGES or lang == "ru" or not translated:
             return True
         words = self.tokenize(source, lang)
-        if len(words) < 4:
+        if len(words) < 2:
             return True
         glosses = [gloss for w in words for gloss in self.meanings(w, lang)[:1] if gloss]
-        if len(glosses) < 4:
+        if len(glosses) < 1:
             return True
         stems = {self._stem(g)[:4] for g in glosses if len(self._stem(g)) >= 2}
         short_stems = {self._stem(g)[:3] for g in glosses if len(self._stem(g)) >= 3}
